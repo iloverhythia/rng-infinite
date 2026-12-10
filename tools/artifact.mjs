@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as Extras from './artifact-extras.mjs';
+import * as Empire from './empire/patches.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -29,10 +30,14 @@ const PATCHES = {
   'js/store.js': Extras.patchStore,
   ...Extras.patchServer,
 };
+// L'Empire (tools/empire/) se branche par-dessus, avec les mêmes builds.
+const then = (a, b) => src => b(a(src));
+PATCHES['js/app.js'] = then(PATCHES['js/app.js'], Empire.patchApp);
+PATCHES['api/roll.js'] = then(PATCHES['api/roll.js'], Empire.patchRoll);
 let data = null;
 if (EXTRAS) {
   const t0 = Date.now();
-  data = await Extras.buildData(Extras.patchEngine(read('js/engine.js')), JSON.parse(read('data/badge-meta.json')), path.join(ROOT, 'tools/.cache'));
+  data = await Extras.buildData(Extras.patchEngine(read('js/engine.js')), JSON.parse(read('data/badge-meta.json')), path.join(ROOT, 'tools/artifact-data'));
   console.log(`${data.badgeCount} badges${data.cached ? ' (cache)' : ''}, dont en plus : ${data.extra.map(b => `${b.id} ${b.score}`).join(', ')}`);
   console.log(`Cotes par rareté : ${Object.entries(data.tierOdds).map(([t, p]) => `${t} ${(p * 100).toFixed(3)}%`).join(', ')} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
 }
@@ -207,7 +212,7 @@ ${modules}
 const account = `
 (function () {
   'use strict';
-  const KEYS = ['rnginf.v1', 'rnginf.server.v1']; // données du site (js/store.js) et base du serveur local
+  const KEYS = ['rnginf.v1', 'rnginf.server.v1', 'rnginf.empire.v1']; // site (js/store.js), serveur local, Empire
   const FLAG = 'rnginf.cloud.v1';                  // { savedAt, pending? } tant que ce navigateur est connecté
   const DELAY = 4000;                              // regroupe les modifications avant d'envoyer
   const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
@@ -429,11 +434,11 @@ const levels = `
   }
 
   let popTimer = null;
-  function showGain(points, tier, before, after) {
+  function showGain(points, tier, before, after, count) {
     const up = after.level > before.level;
     pop.dataset.tier = tier;
-    pop.innerHTML = '<b>+' + points + ' level XP</b>' + (points > 1 ? '<span>' + tier + ' ×' + points + '</span>' : '') +
-      (up ? '<strong>Level up! Lv ' + after.level + '</strong>' : '');
+    pop.innerHTML = '<b>+' + points + ' level XP</b>' + (count > 1 ? '' : points > 1 ? '<span>' + tier + ' ×' + points + '</span>' : '') +
+      (up ? '<strong>Level up! Lv ' + after.level + '</strong>' : '') + (window.RNG_EMPIRE ? window.RNG_EMPIRE.popupLines() : '');
     pop.classList.toggle('up', up);
     pop.hidden = false;
     pop.classList.remove('show'); void pop.offsetWidth; pop.classList.add('show');
@@ -450,16 +455,16 @@ const levels = `
     if (!pending) return;
     if (revealing()) { pending.sawReveal = true; return; }
     if (!pending.sawReveal && Date.now() - pending.at < 1500) return;
-    const { points, tier, before } = pending;
+    const { points, tier, before, count } = pending;
     pending = null;
-    showGain(points, tier, before, render());
+    showGain(points, tier, before, render(), count);
   }
   new MutationObserver(flush).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   Store.onChange(() => {
     const rolls = Store.rolls;
     if (rolls.length === seen) return;
-    if (rolls.length < seen || rolls.length - seen > 3) { // historique vidé, importé ou synchronisé
+    if (rolls.length < seen || rolls.length - seen > 12) { // historique vidé, importé ou synchronisé (Multi-Roll : 10 au plus)
       total = sum(rolls); seen = rolls.length; pending = null; render();
       return;
     }
@@ -468,7 +473,7 @@ const levels = `
     const points = sum(added) + (pending ? pending.points : 0);
     total += sum(added);
     seen = rolls.length;
-    pending = { points, tier: tierOf(added[added.length - 1]), before, at: Date.now(), sawReveal: revealing() };
+    pending = { points, tier: tierOf(added[added.length - 1]), before, count: added.length + (pending ? pending.count : 0), at: Date.now(), sawReveal: revealing() };
     setTimeout(flush, 1600);
   });
 
@@ -535,7 +540,7 @@ const inlineScript = rel => {
   // Pas de connexion Google ici : le script de Google est bloqué et le compte vit dans ce navigateur.
   if (rel === 'js/config.js') out += `\n<script>window.RNG_CONFIG.googleClientId = '';</script>`;
   if (rel === 'js/app.js') out += `\n<script>\n${safe(levels)}\n</script>`;
-  if (rel === 'js/app.js') out = `<script>window.RNG_EMOTES = ${JSON.stringify(emotes)};</script>\n<script>\n${safe(backend)}\n</script>\n<script>\n${safe(account)}\n</script>\n` + out;
+  if (rel === 'js/app.js') out = `<script>window.RNG_EMOTES = ${JSON.stringify(emotes)};</script>\n<script>\n${safe(backend)}\n</script>\n<script>\n${safe(account)}\n</script>\n${EXTRAS ? `<script>\n${safe(Empire.JS)}\n</script>\n` : ''}` + out;
   return out;
 };
 
@@ -551,7 +556,7 @@ html = html
   .replace(/<link rel="canonical"[^>]*>\s*/i, '')
   // Redirection vers rng-infinite.com : sans objet ici.
   .replace(/<script>\s*\/\/ Adresse officielle[\s\S]*?<\/script>\s*/, '')
-  .replace(/<link rel="stylesheet" href="css\/style\.css[^"]*">/, () => `<style>\n${read('css/style.css')}\n${levelsCSS}\n${EXTRAS ? Extras.CSS : ''}\n</style>`)
+  .replace(/<link rel="stylesheet" href="css\/style\.css[^"]*">/, () => `<style>\n${read('css/style.css')}\n${levelsCSS}\n${EXTRAS ? Extras.CSS + Empire.CSS : ''}\n</style>`)
   .replace(/<script src="(js\/[\w-]+\.js)(?:\?v=\w+)?"><\/script>/g, (_, rel) => inlineScript(rel));
 
 // <title> en tête : seuls les premiers Ko sont lus pour nommer la page.

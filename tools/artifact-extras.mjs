@@ -267,7 +267,7 @@ export const CSS = `
 `;
 
 // ---- données : fréquence de chaque badge sur les 10 000 000 nombres → scores, puis percentiles et cotes.
-// Découpé sur tous les cœurs (worker_threads) et mis en cache dans tools/.cache (la première fois : quelques minutes).
+// Découpé sur tous les cœurs (worker_threads) et mis en cache dans tools/artifact-data (la première fois : quelques minutes).
 const WORKER = `
 const { workerData, parentPort } = require('node:worker_threads');
 const vm = require('node:vm');

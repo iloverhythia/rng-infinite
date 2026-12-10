@@ -2,4 +2,3 @@
 .claude/
 node_modules/
 dist/
-tools/.cache/

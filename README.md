@@ -49,13 +49,15 @@ Build a single self-contained HTML file (site + `/api` running in the browser, s
 node tools/artifact.mjs            # → dist/rng-infinite.html
 ```
 
-The artifact build also changes the game: rolls go from 0 to 9,999,999 (7 digits), three rarities sit above Mythic (**Cosmic** top 0.1%, **Celestial** top 0.01%, **Infinity** top 0.001%), and 62 extra badges are added, all defined in `tools/artifact-extras.mjs`. Every badge's XP is recomputed from its real frequency over the 10,000,000 numbers (the first build takes about 30 minutes on 4 cores; the result is cached in `tools/.cache/`). rng-infinite.com and the standalone page do not get these changes.
+The artifact build also changes the game: rolls go from 0 to 9,999,999 (7 digits), three rarities sit above Mythic (**Cosmic** top 0.1%, **Celestial** top 0.01%, **Infinity** top 0.001%), and 62 extra badges are added, all defined in `tools/artifact-extras.mjs`. Every badge's XP is recomputed from its real frequency over the 10,000,000 numbers (the first build takes about 30 minutes on 4 cores; the result is cached in `tools/artifact-data/`). rng-infinite.com and the standalone page do not get these changes.
 
 The same build as a complete web page, with the 7-digit rolls, new rarities and badges, lives in `standalone/`. `vercel.json` serves it at the root of this repo's Vercel deployment (rngfrvr.vercel.app), with no build step and no database. Rebuild it after changing the game:
 
 ```bash
 node tools/artifact.mjs --page --extras   # → standalone/index.html
 ```
+
+**Empire** (single-page builds only, `tools/empire/`). Every roll also pays **stardust ✨** by rarity (1 for Common up to 250,000 for Infinity). The Empire tab spends it on **rollers** that roll automatically, even while you are away (Dice Cup up to the RNG Singularity, each doubling at 25, 50, 100… owned), and on **upgrades**: Quick Hands (faster reveals), Multi-Roll (up to 10 rolls per press, the best one revealed), the Autoroller (an Auto switch that keeps rolling), Lucky Streak, Stardust Magnet, Rarity Radar, Overclock, Bulk Discount and Night Shift (offline earnings). **Ascension** resets the empire for permanent Infinity Shards (+10% each). Roller rolls are simulated with the game's real rarity odds and do not go into the history; the empire saves and syncs with the rest of the player.
 
 **Accounts on the website.** Players can move their progress in with a *save code* (player menu → Copy save code in the Claude artifact, paste it on the site) and sign in with Google to sync across devices. Google sign-in goes through `api/save.js` and needs two settings on the Vercel project: an Upstash Redis database connected to it (`KV_REST_API_URL` / `KV_REST_API_TOKEN`), and `GOOGLE_CLIENT_ID`, a Google OAuth *Web* client whose authorized JavaScript origins include the site's address. Without them the site still plays; the sign-in box says Google sign-in is not set up.
 
